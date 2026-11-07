@@ -1,0 +1,41 @@
+# for trying it locally: the dashboard and two containers to poke at
+#   docker compose up -d --build   then open http://localhost:8080
+name: umarbek-dash
+
+services:
+  dash:
+    build: .
+    container_name: dash
+    restart: unless-stopped
+    command: ["-origin", "http://localhost:8080"]
+    environment:
+      DASH_NAME: laptop
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock # control over docker = root on the host
+      - ./data:/data # passkeys and the session secret
+      - "${PWD}:${PWD}:ro" # compose projects must be visible at the path they have on the host
+    healthcheck:
+      test: ["CMD", "dash", "-check"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # pulled from a registry: try pull and the update check
+  test-nginx:
+    image: nginx:alpine
+    container_name: test-nginx
+    restart: unless-stopped
+    labels:
+      dash.url: http://localhost:8081
+    ports:
+      - "8081:80"
+
+  # built here: try rebuild
+  test-build:
+    build:
+      context: .
+      dockerfile_inline: FROM nginx:alpine
+    container_name: test-build
+    restart: unless-stopped

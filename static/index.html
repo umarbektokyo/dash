@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<title>dash.umarbek.dev</title>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Mono&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="/dash.css" />
+	</head>
+	<body>
+		<header class="header">
+			<nav class="seg" id="tabs"></nav>
+			<span class="sep"></span>
+			<span class="widget path" id="path"></span>
+			<label class="widget search" id="search"><input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false" /></label>
+			<nav class="seg" id="layout"></nav>
+			<span class="sep"></span>
+			<span id="account" class="account"></span>
+		</header>
+
+		<main class="editor">
+			<section class="area" id="containers">
+				<div class="cols list-header" id="list-header"><span></span><span>Name</span><span>State</span><span class="num">CPU</span><span class="num">Memory</span><span class="num">Uptime</span></div>
+				<ul class="list" id="list"></ul>
+				<div class="boxes" id="boxes" hidden></div>
+			</section>
+			<section class="area overview" id="system" hidden></section>
+			<div class="handle"></div>
+			<aside class="npanel" id="panels"></aside>
+		</main>
+
+		<footer class="statusbar"><span id="status"></span><span class="dim" id="captured"></span></footer>
+
+		<div class="backdrop" id="backdrop" hidden></div>
+
+		<script src="/js/main.js" type="module"></script>
+	</body>
+</html>
