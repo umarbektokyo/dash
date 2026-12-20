@@ -6,9 +6,10 @@ import { api } from './api.js';
 import { app, current, go, remember, route, up } from './store.js';
 import { containerParts, renderList, visible } from './containers.js';
 import { renderSystem, systemParts } from './system.js';
+import { loadUsage, renderUsage, usageKeys } from './usage.js';
 import { loginModal, passkeysModal } from './account.js';
 
-const views = { containers: ['Containers', 'box'], system: ['System', 'chart'] };
+const views = { containers: ['Containers', 'box'], system: ['System', 'chart'], usage: ['Usage', 'clock'] };
 const layouts = { list: 'List', grid: 'Grid' };
 
 let parts = []; // the side panels now shown
@@ -25,13 +26,17 @@ async function refresh() {
 	if (!app.selected && app.state.containers.length) app.selected = app.state.containers[0].name;
 	render();
 	parts.forEach((p) => p.reload?.());
+	if (app.view === 'usage') loadUsage();
 }
 
 function render() {
 	$('containers').hidden = app.view !== 'containers';
 	$('system').hidden = app.view !== 'system';
+	$('usage').hidden = app.view !== 'usage';
+	$('handle').hidden = $('panels').hidden = app.view === 'usage';
 	renderHeader();
 	renderStatus();
+	if (app.view === 'usage') return renderUsage();
 	if (app.view === 'containers') renderList();
 	else renderSystem();
 	renderPanels();
@@ -40,7 +45,7 @@ function render() {
 function renderHeader() {
 	$('tabs').replaceChildren(
 		...Object.entries(views).map(([view, [label, ic]]) =>
-			el('button', { class: 'bw' + (view === app.view ? ' active' : ''), title: label, onclick: () => go(view === 'system' ? '~system' : app.selected) },
+			el('button', { class: 'bw' + (view === app.view ? ' active' : ''), title: label, onclick: () => go(view === 'containers' ? app.selected : '~' + view) },
 				icon(ic, 12), el('span', { class: 'wide-only', textContent: label }))
 		)
 	);
@@ -54,7 +59,7 @@ function renderHeader() {
 	// a path like a file browser's: machine / compose project / container
 	const c = current();
 	const path = [app.state.name || app.state.error || 'connecting…'];
-	if (app.view === 'system') path.push('system');
+	if (app.view !== 'containers') path.push(app.view);
 	else if (c?.project) path.push(c.project, c.service || c.name);
 	else if (c) path.push(c.name);
 	$('path').replaceChildren(icon('server', 12), ...path.flatMap((s, i) => [i ? el('i', { textContent: '/' }) : '', el('b', { textContent: s })]));
@@ -120,8 +125,8 @@ function arrows(e) {
 
 $('search').prepend(icon('search', 12));
 $('filter').addEventListener('input', renderList);
-addEventListener('keydown', (e) => (e.key === 'Escape' ? ($('backdrop').hidden = true) : arrows(e)));
-addEventListener('hashchange', () => (route(), render()));
+addEventListener('keydown', (e) => (e.key === 'Escape' ? ($('backdrop').hidden = true) : app.view === 'usage' ? usageKeys(e) : arrows(e)));
+addEventListener('hashchange', () => (route(), render(), app.view === 'usage' && loadUsage()));
 addEventListener('reload', refresh);
 
 route();

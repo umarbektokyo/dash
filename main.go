@@ -25,6 +25,7 @@ func main() {
 	flag.StringVar(&o.Origin, "origin", "https://dash.umarbek.dev", "the address people open; passkeys are bound to it")
 	flag.StringVar(&o.Docker, "docker", "/var/run/docker.sock", "docker socket")
 	flag.StringVar(&o.Data, "data", "data", "folder for passkeys, the session secret and the timeline")
+	flag.StringVar(&o.Usage, "usage", os.Getenv("DASH_USAGE"), "folder with the usage recorder's csv files; empty for no history")
 	flag.StringVar(&o.Name, "name", os.Getenv("DASH_NAME"), "what to call this machine (default: its hostname)")
 	flag.StringVar(&o.Ntfy, "ntfy", os.Getenv("DASH_NTFY"), "ntfy topic url for alerts, like https://ntfy.sh/some-secret-topic")
 	flag.StringVar(&o.NtfyToken, "ntfy-token", os.Getenv("DASH_NTFY_TOKEN"), "token for a protected ntfy topic")

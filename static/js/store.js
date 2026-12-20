@@ -16,7 +16,7 @@ export function remember(key, value) {
 
 export const app = {
 	state: { containers: [], host: {}, machine: {}, history: [], disk: {}, events: [], admin: false, setup: false },
-	view: 'containers', // or 'system'
+	view: 'containers', // or 'system', or 'usage'
 	selected: '', // the selected container's name
 	layout: new URLSearchParams(location.search).get('layout') || saved('layout', 'list'), // or 'grid'; ?layout=grid links to it
 	collapsed: new Set(saved('collapsed', [])) // compose projects folded away
@@ -25,7 +25,7 @@ export const app = {
 // the address says what's shown: #~system, or #name for a container
 export function route() {
 	const hash = decodeURIComponent(location.hash.slice(1));
-	app.view = hash === '~system' ? 'system' : 'containers';
+	app.view = hash === '~system' ? 'system' : hash === '~usage' ? 'usage' : 'containers';
 	if (app.view === 'containers' && hash) app.selected = hash;
 }
 

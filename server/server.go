@@ -19,6 +19,7 @@ import (
 	"umarbek.dev/dash/docker"
 	"umarbek.dev/dash/machine"
 	"umarbek.dev/dash/timeline"
+	"umarbek.dev/dash/usage"
 )
 
 // Options are dash's settings; main fills them from flags and the environment.
@@ -27,6 +28,7 @@ type Options struct {
 	Name          string // what the machine is called on the page; empty for its hostname
 	Data          string // folder for passkeys, the session secret and the timeline
 	Docker        string // the docker socket
+	Usage         string // folder of usage csv files; empty for none
 	Ntfy          string // ntfy topic url for alerts; empty for none
 	NtfyToken     string
 	Tunnel        string // the cloudflared container; empty to leave it out
@@ -50,6 +52,7 @@ func New(o Options) (*Server, error) {
 	}
 	return &Server{
 		docker:   docker.New(o.Docker),
+		past:     &usage.Store{Dir: o.Usage},
 		auth:     a,
 		jobs:     docker.NewJobs(),
 		timeline: timeline.New(filepath.Join(o.Data, "events.json")),
@@ -73,6 +76,7 @@ type Server struct {
 	auth     *auth.Auth
 	jobs     *docker.Jobs
 	timeline *timeline.Timeline
+	past     *usage.Store // what containers used over days
 	alerts   *Alerts
 	tunnel   *Tunnel
 	updates  *Updates
@@ -253,6 +257,16 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"admin":      s.admin(r),
 		"setup":      s.auth.NeedsSetup(),
 	})
+}
+
+// usageReport is what every container used over the past hour, day, week or month
+func (s *Server) usageReport(w http.ResponseWriter, r *http.Request) {
+	span := r.URL.Query().Get("range")
+	if _, ok := usage.Ranges[span]; !ok {
+		fail(w, http.StatusBadRequest, "range is 1h, 24h, 7d or 30d")
+		return
+	}
+	reply(w, 200, s.past.Report(span, time.Now()))
 }
 
 // containerHistory is one running container's cpu and memory graph

@@ -13,6 +13,7 @@ func (s *Server) Handler() http.Handler {
 	// for everyone
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/containers/{name}/history", s.containerHistory)
+	mux.HandleFunc("GET /api/usage", s.usageReport)
 	mux.HandleFunc("POST /api/login/begin", s.guard(false, s.loginBegin))
 	mux.HandleFunc("POST /api/login/finish", s.guard(false, s.loginFinish))
 	mux.HandleFunc("POST /api/register/begin", s.guard(false, s.registerBegin))

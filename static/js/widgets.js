@@ -23,10 +23,11 @@ export function meter(label) {
 	return { el: row, set: (frac, value) => row.replaceChildren(...meterRow(label, frac, value).childNodes) };
 }
 
-// graph draws samples of the last 15 minutes; hovering shows the value under the cursor
-export function graph(samples, key, top, format, height = 90) {
-	const W = 600, H = 100, window = 15 * 60;
-	const end = samples.length ? samples.at(-1).t : Date.now() / 1000;
+// graph draws samples of the last 15 minutes, or of span: {window, end, label};
+// hovering shows the value under the cursor
+export function graph(samples, key, top, format, height = 90, span = {}) {
+	const W = 600, H = 100, window = span.window || 15 * 60;
+	const end = span.end || (samples.length ? samples.at(-1).t : Date.now() / 1000);
 	const max = top || Math.max(1e-9, ...samples.map((s) => s[key])) * 1.25;
 	const points = samples.map((s) => [((s.t - (end - window)) / window) * W, H - Math.min(1, s[key] / max) * H].map((n) => n.toFixed(1)));
 
@@ -43,7 +44,7 @@ export function graph(samples, key, top, format, height = 90) {
 		plot,
 		el('span', { class: 'axis top', textContent: format(max) }),
 		el('span', { class: 'axis now', textContent: format(samples.length ? samples.at(-1)[key] : 0) }),
-		el('span', { class: 'axis left', textContent: '15 min' }),
+		el('span', { class: 'axis left', textContent: span.label || '15 min' }),
 		tip
 	);
 	box.style.height = height + 'px';

@@ -193,6 +193,19 @@ svg { display: block; flex-shrink: 0; }
 .card-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
 .cards .meter { grid-template-columns: 90px 1fr 60px; }
 
+/* usage over days */
+.usage-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.usage-table { flex-shrink: 0; background: var(--region); border-radius: 6px; overflow: hidden; }
+.ucols { display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, 84px); align-items: center; width: 100%; padding: 0 4px; }
+.ucols > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px; text-align: right; font-variant-numeric: tabular-nums; }
+.ucols > :first-child { text-align: left; }
+.usage-table .list-header button { background: none; border: none; cursor: pointer; text-transform: inherit; letter-spacing: inherit; color: inherit; height: 100%; }
+.usage-table .list-header button.active { color: var(--text); }
+.usage-table .row { border: none; background: none; font-size: 10.5px; }
+.usage-table .row.even { background: #2c2c2c; }
+.usage-table .row:hover { background: #353535; }
+.usage-table .row.selected { background: #264b78; }
+
 /* graphs */
 .graph { position: relative; background: var(--field); border-radius: 5px; box-shadow: var(--sunken); overflow: hidden; }
 .graph-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -239,4 +252,7 @@ svg { display: block; flex-shrink: 0; }
 	.cols > :nth-child(6) { display: none; }
 	.tiles { grid-template-columns: repeat(2, 1fr); }
 	.cards { grid-template-columns: 1fr; }
+	.ucols { grid-template-columns: minmax(0, 1fr) repeat(3, 76px); }
+	.usage-table .list-header { letter-spacing: 0; }
+	.ucols > :nth-child(3), .ucols > :nth-child(6) { display: none; }
 }

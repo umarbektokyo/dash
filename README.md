@@ -45,8 +45,20 @@ Lost every passkey? Delete `data/state.json` and restart for a new code.
 | `DASH_TUNNEL` | the cloudflared container, for its status (default: `tunnel`) |
 | `DASH_TUNNEL_METRICS` | its metrics, like `http://tunnel:2000`, for the connection count |
 | `DASH_TUNNEL_CONFIG` | its `config.yml`, to link each container to its site |
+| `DASH_USAGE` | the usage recorder's `data` folder, for the Usage tab |
 
 A container label `dash.url=https://…` sets its link by hand. `dash -h` lists the flags.
+
+## Usage history
+
+The **Usage** tab shows CPU, memory and traffic over the last hour, day, week or month. The samples come from `record.py`, which runs on the host once a minute and keeps 90 days (Linux with cgroup v2, Python 3):
+
+```bash
+mkdir -p /root/compose/stats/data && cp record.py /root/compose/stats/
+echo "* * * * * root python3 /root/compose/stats/record.py" > /etc/cron.d/container-stats
+```
+
+Then set `DASH_USAGE=/root/compose/stats/data`. The folder has to be mounted in dash, which the compose folders above already are.
 
 ## Code
 
@@ -57,6 +69,8 @@ auth/       passkeys and sessions
 docker/     the Docker API, rebuilds and pulls
 machine/    cpu, memory, disk and temperature
 timeline/   what happened to each container
+usage/      what each container used over days
+record.py   takes the usage samples, on the host
 static/     the page
 ```
 
