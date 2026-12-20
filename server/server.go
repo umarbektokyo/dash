@@ -179,6 +179,9 @@ func annotate(containers []docker.Container, links map[string][]string, updates 
 	for i := range containers {
 		c := &containers[i]
 		c.Update = updates.get(c.Image)
+		if c.Stale {
+			c.Update = docker.UpdateAvailable // a newer image is pulled already; it needs recreating
+		}
 		switch {
 		case c.Link != "":
 			c.URLs = []string{c.Link}

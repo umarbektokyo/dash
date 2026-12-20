@@ -119,7 +119,7 @@ func update(c docker.Container, st autoState, u updater, now time.Time) (next au
 			next.Note = "can't ask the registry"
 			return next, "", err
 		}
-		if state != docker.UpdateAvailable {
+		if state != docker.UpdateAvailable && !c.Stale {
 			next.Note = ""
 			return next, "", nil
 		}

@@ -58,6 +58,7 @@ type Container struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Image    string   `json:"image"`
+	Stale    bool     `json:"-"`      // runs an older image than its tag points to now
 	State    string   `json:"state"`  // running, exited, restarting, ...
 	Health   string   `json:"health"` // healthy, unhealthy, starting, or ""
 	Status   string   `json:"status"` // "Up 3 hours"
@@ -102,9 +103,9 @@ type Snapshot struct {
 
 func (d *Client) containers() ([]Container, error) {
 	var list []struct {
-		ID, Image, State, Status string
-		Names                    []string
-		Labels                   map[string]string
+		ID, Image, ImageID, State, Status string
+		Names                             []string
+		Labels                            map[string]string
 	}
 	if err := d.call("GET", "/containers/json?all=1", &list); err != nil {
 		return nil, err
@@ -112,10 +113,12 @@ func (d *Client) containers() ([]Container, error) {
 	out := make([]Container, 0, len(list))
 	for _, c := range list {
 		l := c.Labels
+		image, stale := d.named(c.ID, c.Image, c.ImageID)
 		out = append(out, Container{
 			ID:      c.ID[:12],
 			Name:    strings.TrimPrefix(c.Names[0], "/"),
-			Image:   c.Image,
+			Image:   image,
+			Stale:   stale,
 			State:   c.State,
 			Status:  c.Status,
 			Service: l["com.docker.compose.service"],
@@ -351,6 +354,29 @@ func (d *Client) Events(since string, each func(Event)) (string, error) {
 		next := e.TimeNano + 1
 		last = fmt.Sprintf("%d.%09d", next/1e9, next%1e9)
 	}
+}
+
+// named: when its tag has moved on, docker lists a container by image id.
+// This finds the name it was started with, and whether the tag now points
+// at a newer pulled image than the one the container runs.
+func (d *Client) named(id, image, imageID string) (string, bool) {
+	if !strings.HasPrefix(image, "sha256:") {
+		return image, false
+	}
+	var ci struct{ Config struct{ Image string } }
+	if err := d.call("GET", "/containers/"+id+"/json", &ci); err != nil || ci.Config.Image == "" ||
+		strings.HasPrefix(ci.Config.Image, "sha256:") {
+		return image, false
+	}
+	var img struct {
+		ID          string `json:"Id"`
+		RepoDigests []string
+	}
+	if err := d.call("GET", "/images/"+ci.Config.Image+"/json", &img); err != nil {
+		return ci.Config.Image, false
+	}
+	// pulled images only: a tag built here moving is not an update
+	return ci.Config.Image, len(img.RepoDigests) > 0 && img.ID != imageID
 }
 
 // what ImageUpdate finds

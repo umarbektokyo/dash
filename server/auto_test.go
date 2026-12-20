@@ -63,6 +63,25 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// a container that still runs the image its tag has left behind is
+// updated, though the tag itself matches the registry
+func TestUpdateStale(t *testing.T) {
+	pulls := 0
+	u := updater{
+		source: func(docker.Container) (string, error) { return "", nil },
+		newer:  func(string) (string, error) { return docker.UpToDate, nil },
+		pull:   func(docker.Container) error { pulls++; return nil },
+	}
+	update(docker.Container{}, autoState{}, u, time.Unix(1, 0))
+	if pulls != 0 {
+		t.Fatalf("current image pulled: %d", pulls)
+	}
+	update(docker.Container{Stale: true}, autoState{}, u, time.Unix(1, 0))
+	if pulls != 1 {
+		t.Fatalf("stale container not updated: %d", pulls)
+	}
+}
+
 func TestAutoSaved(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "auto.json")
 	a := newAuto(file)
