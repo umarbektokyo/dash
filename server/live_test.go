@@ -3,13 +3,9 @@
 package server
 
 // runs against a real dashboard and real containers:
-//   DASH_URL=http://localhost:8080 DASH_CODE=<setup code> go test -tags live -run Live -v ./server
+//   DASH_URL=http://localhost:8080 DASH_PASSWORD=<password> go test -tags live -run Live -v ./server
 
 import (
-	"encoding/base64"
-
-	"umarbek.dev/dash/auth"
-	"umarbek.dev/dash/auth/authtest"
 	"umarbek.dev/dash/docker"
 
 	"bytes"
@@ -23,7 +19,7 @@ import (
 )
 
 func TestLive(t *testing.T) {
-	base, code := os.Getenv("DASH_URL"), os.Getenv("DASH_CODE")
+	base, password := os.Getenv("DASH_URL"), os.Getenv("DASH_PASSWORD")
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar, Timeout: 2 * time.Minute}
 	call := func(method, path string, body any, out any) int {
@@ -41,23 +37,14 @@ func TestLive(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	// log in by setting up a passkey with the code
-	var ch struct{ Challenge string }
-	call("POST", "/api/register/begin", map[string]string{"Code": code}, &ch)
-	dev := authtest.New(t, auth.AlgES256)
-	r := dev.Register(ch.Challenge)
-	cd := authtest.ClientData("webauthn.create", ch.Challenge, base)
-	r.Response.ClientData = base64.RawURLEncoding.EncodeToString(cd)
-	att := authtest.Encode(map[any]any{"fmt": "none", "attStmt": map[any]any{}, "authData": dev.AuthData("localhost", 0x45, true)})
-	r.Response.Attestation = base64.RawURLEncoding.EncodeToString(att)
-	if s := call("POST", "/api/register/finish", map[string]any{"Code": code, "Challenge": ch.Challenge, "Name": "live test", "Assertion": r}, nil); s != 200 {
-		t.Fatalf("setup: %d", s)
+	if s := call("POST", "/api/login", map[string]string{"Password": password}, nil); s != 200 {
+		t.Fatalf("login: %d", s)
 	}
 
 	var st struct{ Admin bool }
 	call("GET", "/api/state", nil, &st)
 	if !st.Admin {
-		t.Fatal("not admin after setup")
+		t.Fatal("not admin after logging in")
 	}
 
 	for _, a := range []string{"restart", "stop", "start"} {

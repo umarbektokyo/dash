@@ -80,6 +80,7 @@ function row(c, i) {
 			el('span', { textContent: c.name }),
 			c.service && c.service !== c.name ? el('small', { textContent: c.service }) : null,
 			c.update === 'available' ? el('span', { class: 'upd', title: 'newer image available' }, icon('up', 9)) : null,
+			c.auto ? el('span', { class: 'auto' + (c.autoNote ? ' broken' : ''), title: c.autoNote || 'auto-update is on' }, icon('restart', 10)) : null,
 			site ? siteLink(site, '') : null
 		),
 		el('span', { class: 'st ' + look(c) }, el('span', { class: 'lamp' }), el('span', { textContent: c.health && c.health !== 'healthy' ? c.health : c.state })),
@@ -117,7 +118,7 @@ export function containerParts() {
 }
 
 function details() {
-	const [list, cell] = props(['State', 'Site', 'Image', 'Update', 'Compose', 'Status', ['Uptime', true], ['Restarts', true], ['Exit code', true], ['ID', true]]);
+	const [list, cell] = props(['State', 'Site', 'Image', 'Update', 'Auto-update', 'Compose', 'Status', ['Uptime', true], ['Restarts', true], ['Exit code', true], ['ID', true]]);
 	const cpu = meter('CPU'), memory = meter('Memory');
 	const graphs = el('div', { class: 'section' });
 	return {
@@ -135,6 +136,7 @@ function details() {
 				: c.update === 'current' ? 'up to date'
 				: 'built here'
 			);
+			cell['Auto-update'].textContent = c.auto ? (c.autoNote ? 'on, not working' : 'on') : 'off';
 			cell.Compose.textContent = c.service ? `${c.project} / ${c.service}` : '—';
 			cell.Status.textContent = c.status;
 			cell.Uptime.textContent = uptime(c);
@@ -176,14 +178,28 @@ function actions() {
 	for (const a of ['start', 'stop', 'restart', 'rebuild', 'pull']) {
 		buttons[a] = el('button', { class: 'bw' + (a === 'stop' ? ' danger' : ''), title: a, onclick: () => run(a) }, icon(a === 'start' ? 'play' : a, 11), a[0].toUpperCase() + a.slice(1));
 	}
+	const auto = el('input', {
+		type: 'checkbox',
+		onchange: async () => {
+			error.textContent = '';
+			auto.disabled = true;
+			await api(`/api/containers/${encodeURIComponent(name)}/auto`, { on: auto.checked }).catch((e) => (error.textContent = e.message));
+			reload();
+		}
+	});
+	const note = el('p', { class: 'note' });
 	return {
-		el: panel('Actions', 'play', true, el('div', { class: 'grid' }, Object.values(buttons)), error, output),
+		el: panel('Actions', 'play', true, el('div', { class: 'grid' }, Object.values(buttons)), el('label', { class: 'check' }, auto, 'Auto-update'), note, error, output),
 		update() {
 			const c = current();
 			if (!c) return;
 			buttons.start.disabled = up(c);
 			buttons.stop.disabled = buttons.restart.disabled = !up(c);
 			buttons.rebuild.disabled = buttons.pull.disabled = !c.service;
+			auto.checked = c.auto;
+			auto.disabled = !c.service || c.self;
+			note.textContent = c.self ? 'dash can’t update itself.'
+				: c.autoNote || (c.auto ? 'Updates on a new commit or a newer image, checked every 5 minutes.' : '');
 		}
 	};
 }

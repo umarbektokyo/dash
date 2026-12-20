@@ -14,7 +14,7 @@ services:
       - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock # control over docker = root on the host
-      - ./data:/data # passkeys and the session secret
+      - ./data:/data # the session secret, timeline and auto-update marks
       - "${PWD}:${PWD}:ro" # compose projects must be visible at the path they have on the host
     healthcheck:
       test: ["CMD", "dash", "-check"]

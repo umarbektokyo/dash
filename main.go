@@ -1,7 +1,8 @@
 // dash is a dashboard for the containers on one machine.
 //
-// Everyone can see what's running. With a passkey you can start, stop,
-// restart, rebuild and pull containers, read their logs and free disk space.
+// Everyone can see what's running. With the password you can start, stop,
+// restart, rebuild and pull containers, mark them for auto-update, read their
+// logs and free disk space.
 package main
 
 import (
@@ -22,10 +23,11 @@ func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
 	check := flag.Bool("check", false, "exit 0 if the running dash answers, for docker healthchecks")
 	var o server.Options
-	flag.StringVar(&o.Origin, "origin", "https://dash.umarbek.dev", "the address people open; passkeys are bound to it")
+	flag.StringVar(&o.Origin, "origin", "https://dash.umarbek.dev", "the address people open")
 	flag.StringVar(&o.Docker, "docker", "/var/run/docker.sock", "docker socket")
-	flag.StringVar(&o.Data, "data", "data", "folder for passkeys, the session secret and the timeline")
+	flag.StringVar(&o.Data, "data", "data", "folder for the session secret, the timeline and auto-update marks")
 	flag.StringVar(&o.Usage, "usage", os.Getenv("DASH_USAGE"), "folder with the usage recorder's csv files; empty for no history")
+	o.Password = os.Getenv("DASH_PASSWORD") // not a flag: those show in process lists
 	flag.StringVar(&o.Name, "name", os.Getenv("DASH_NAME"), "what to call this machine (default: its hostname)")
 	flag.StringVar(&o.Ntfy, "ntfy", os.Getenv("DASH_NTFY"), "ntfy topic url for alerts, like https://ntfy.sh/some-secret-topic")
 	flag.StringVar(&o.NtfyToken, "ntfy-token", os.Getenv("DASH_NTFY_TOKEN"), "token for a protected ntfy topic")

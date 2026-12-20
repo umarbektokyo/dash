@@ -7,7 +7,7 @@ import { app, current, go, remember, route, up } from './store.js';
 import { containerParts, renderList, visible } from './containers.js';
 import { renderSystem, systemParts } from './system.js';
 import { loadUsage, renderUsage, usageKeys } from './usage.js';
-import { loginModal, passkeysModal } from './account.js';
+import { loginModal } from './account.js';
 
 const views = { containers: ['Containers', 'box'], system: ['System', 'chart'], usage: ['Usage', 'clock'] };
 const layouts = { list: 'List', grid: 'Grid' };
@@ -67,7 +67,6 @@ function renderHeader() {
 	$('account').replaceChildren(
 		...(app.state.admin
 			? [
-				el('button', { class: 'bw', title: 'Passkeys', onclick: passkeysModal }, icon('key', 12), el('span', { class: 'wide-only', textContent: 'Passkeys' })),
 				el('button', { class: 'bw', title: 'Log out', onclick: () => api('/api/logout', {}).then(refresh) }, icon('logout', 12), el('span', { class: 'wide-only', textContent: 'Log out' }))
 			]
 			: [el('button', { class: 'bw active', onclick: loginModal }, icon('key', 12), 'Log in')])

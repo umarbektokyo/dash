@@ -14,16 +14,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/containers/{name}/history", s.containerHistory)
 	mux.HandleFunc("GET /api/usage", s.usageReport)
-	mux.HandleFunc("POST /api/login/begin", s.guard(false, s.loginBegin))
-	mux.HandleFunc("POST /api/login/finish", s.guard(false, s.loginFinish))
-	mux.HandleFunc("POST /api/register/begin", s.guard(false, s.registerBegin))
-	mux.HandleFunc("POST /api/register/finish", s.guard(false, s.registerFinish))
+	mux.HandleFunc("POST /api/login", s.guard(false, s.login))
 
-	// with a passkey
+	// logged in
 	mux.HandleFunc("POST /api/logout", s.guard(true, s.logout))
 	mux.HandleFunc("POST /api/logout/everywhere", s.guard(true, s.logoutEverywhere))
-	mux.HandleFunc("GET /api/passkeys", s.guard(true, s.passkeys))
-	mux.HandleFunc("POST /api/passkeys/remove", s.guard(true, s.removePasskey))
+	mux.HandleFunc("POST /api/containers/{name}/auto", s.guard(true, s.setAuto))
 	mux.HandleFunc("POST /api/containers/{name}/{action}", s.guard(true, s.action))
 	mux.HandleFunc("GET /api/containers/{name}/logs", s.guard(true, s.logs))
 	mux.HandleFunc("GET /api/jobs/{id}", s.guard(true, s.job))
@@ -50,8 +46,17 @@ func (s *Server) guard(admin bool, next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) admin(r *http.Request) bool {
+	ok, _ := s.session(r)
+	return ok
+}
+
+// session says whether the request is logged in, and due for a new cookie
+func (s *Server) session(r *http.Request) (ok, stale bool) {
 	c, err := r.Cookie("session")
-	return err == nil && s.auth.Valid(c.Value)
+	if err != nil {
+		return false, false
+	}
+	return s.auth.Valid(c.Value)
 }
 
 // headers: only dash's own scripts, no framing, nothing cached

@@ -72,6 +72,9 @@ type Container struct {
 	URLs     []string `json:"urls"`     // where it's reachable from outside
 	Update   string   `json:"update"`   // "available" when the registry has a newer image
 	Link     string   `json:"-"`        // a dash.url label
+	Auto     bool     `json:"auto"`     // marked for auto-update
+	AutoNote string   `json:"autoNote"` // why auto-update isn't working
+	Self     bool     `json:"self"`     // dash itself
 
 	compose compose
 }

@@ -127,6 +127,7 @@ function checks() {
 	return {
 		el: panel('Checks', 'bell', true,
 			el('div', { class: 'grid two' }, button('Check updates', 'up', '/api/updates/check', result), button('Test alert', 'bell', '/api/alerts/test', result)),
+			el('button', { class: 'bw wide danger', onclick: () => api('/api/logout/everywhere', {}).then(reload, (e) => (result.textContent = e.message)) }, icon('logout', 11), 'Log out everywhere'),
 			result
 		)
 	};

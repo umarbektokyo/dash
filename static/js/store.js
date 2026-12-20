@@ -15,7 +15,7 @@ export function remember(key, value) {
 }
 
 export const app = {
-	state: { containers: [], host: {}, machine: {}, history: [], disk: {}, events: [], admin: false, setup: false },
+	state: { containers: [], host: {}, machine: {}, history: [], disk: {}, events: [], admin: false, login: false },
 	view: 'containers', // or 'system', or 'usage'
 	selected: '', // the selected container's name
 	layout: new URLSearchParams(location.search).get('layout') || saved('layout', 'list'), // or 'grid'; ?layout=grid links to it

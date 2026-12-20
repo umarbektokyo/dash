@@ -1,56 +1,45 @@
 package server
 
-// passkeys over http: logging in, registering, and managing them
+// logging in with the password, and staying logged in
 
 import (
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"strings"
-
-	"umarbek.dev/dash/auth"
 )
 
-// passkey login
-
-func (s *Server) loginBegin(w http.ResponseWriter, r *http.Request) {
-	if s.auth.LockedOut() {
-		fail(w, http.StatusTooManyRequests, "too many failed logins, try again later")
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Password string }
+	if !s.auth.Enabled() {
+		fail(w, http.StatusForbidden, "no password is set (DASH_PASSWORD)")
 		return
 	}
-	reply(w, 200, map[string]any{"challenge": s.auth.Challenge(), "rpId": s.rpID})
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
+		fail(w, http.StatusBadRequest, "no password sent")
+		return
+	}
+	ok, locked := s.auth.Login(body.Password, address(r))
+	switch {
+	case locked:
+		fail(w, http.StatusTooManyRequests, "too many wrong passwords, try again in 15 minutes")
+	case !ok:
+		log.Println("wrong password from", address(r))
+		fail(w, http.StatusUnauthorized, "wrong password")
+	default:
+		s.startSession(w)
+		reply(w, 200, map[string]bool{"ok": true})
+	}
 }
 
-func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Challenge string         `json:"challenge"`
-		Assertion auth.Assertion `json:"assertion"`
+// address is who is asking: cloudflare's word for it behind the tunnel
+func address(r *http.Request) string {
+	if ip := r.Header.Get("CF-Connecting-IP"); ip != "" {
+		return ip
 	}
-	if s.auth.LockedOut() {
-		fail(w, http.StatusTooManyRequests, "too many failed logins, try again later")
-		return
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil || !s.auth.UseChallenge(body.Challenge) {
-		s.auth.Failed()
-		fail(w, http.StatusBadRequest, "expired, try again")
-		return
-	}
-	cred, ok := s.auth.Credential(body.Assertion.ID)
-	if !ok {
-		s.auth.Failed()
-		fail(w, http.StatusUnauthorized, "unknown passkey")
-		return
-	}
-	count, err := auth.FinishLogin(body.Assertion, cred, body.Challenge, s.origin, s.rpID)
-	if err != nil {
-		s.auth.Failed()
-		log.Println("login refused:", err)
-		fail(w, http.StatusUnauthorized, "passkey refused")
-		return
-	}
-	s.auth.Used(cred.ID, count)
-	s.startSession(w)
-	reply(w, 200, map[string]bool{"ok": true})
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return host
 }
 
 func (s *Server) startSession(w http.ResponseWriter) {
@@ -72,83 +61,4 @@ func (s *Server) logoutEverywhere(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logout(w, r)
-}
-
-// passkey registration: the first one with the setup code, later ones while logged in
-
-func (s *Server) mayRegister(r *http.Request, code string) bool {
-	return s.admin(r) || s.auth.CheckSetupCode(code)
-}
-
-func (s *Server) registerBegin(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Code string }
-	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
-	if s.auth.LockedOut() {
-		fail(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
-		return
-	}
-	if !s.mayRegister(r, body.Code) {
-		s.auth.Failed()
-		fail(w, http.StatusUnauthorized, "wrong setup code")
-		return
-	}
-	var exclude []string
-	for _, c := range s.auth.Credentials() {
-		exclude = append(exclude, c.ID)
-	}
-	reply(w, 200, map[string]any{"challenge": s.auth.Challenge(), "rpId": s.rpID, "exclude": exclude})
-}
-
-func (s *Server) registerFinish(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Code, Challenge, Name string
-		Assertion             auth.Assertion
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil || !s.mayRegister(r, body.Code) || !s.auth.UseChallenge(body.Challenge) {
-		s.auth.Failed()
-		fail(w, http.StatusUnauthorized, "not allowed, or expired")
-		return
-	}
-	cred, err := auth.FinishRegister(body.Assertion, body.Challenge, s.origin, s.rpID)
-	if err != nil {
-		log.Println("register refused:", err)
-		fail(w, http.StatusBadRequest, "passkey refused: "+err.Error())
-		return
-	}
-	cred.Name = body.Name
-	if len([]rune(cred.Name)) > 40 {
-		cred.Name = string([]rune(cred.Name)[:40])
-	}
-	if err := s.auth.Add(cred); err != nil {
-		fail(w, http.StatusConflict, err.Error())
-		return
-	}
-	log.Printf("passkey added: %q", cred.Name)
-	if !s.admin(r) {
-		s.startSession(w) // right after setting up the first passkey you're logged in
-	}
-	reply(w, 200, map[string]bool{"ok": true})
-}
-
-func (s *Server) passkeys(w http.ResponseWriter, r *http.Request) {
-	type view struct {
-		ID, Name      string
-		Created, Used int64
-		Alg           int
-	}
-	var out []view
-	for _, c := range s.auth.Credentials() {
-		out = append(out, view{c.ID, c.Name, c.Created, c.Used, c.Alg})
-	}
-	reply(w, 200, out)
-}
-
-func (s *Server) removePasskey(w http.ResponseWriter, r *http.Request) {
-	var body struct{ ID string }
-	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
-	if err := s.auth.Remove(body.ID); err != nil {
-		fail(w, http.StatusConflict, err.Error())
-		return
-	}
-	reply(w, 200, map[string]bool{"ok": true})
 }

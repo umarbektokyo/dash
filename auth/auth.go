@@ -1,4 +1,4 @@
-// Package auth keeps the passkeys and the login sessions.
+// Package auth keeps the password login and its sessions.
 package auth
 
 import (
@@ -19,45 +19,41 @@ import (
 )
 
 const (
-	sessionLife   = 12 * time.Hour
-	challengeLife = 3 * time.Minute
-	MaxFailures   = 10 // per lockout window, across everyone
-	lockout       = 15 * time.Minute
+	SessionLife = 90 * 24 * time.Hour // without a visit; each day's visit starts it again
+	MaxFailures = 10                  // per address, per lockout window
+	maxTotal    = 100                 // from everywhere together
+	lockout     = 15 * time.Minute
 )
 
 // everything worth keeping lives in one json file in the data folder
 type state struct {
-	Credentials []Credential `json:"credentials"`
-	Epoch       int          `json:"epoch"` // bump to log out everywhere
-	Secret      string       `json:"secret"`
+	Epoch  int    `json:"epoch"` // bump to log out everywhere
+	Secret string `json:"secret"`
 }
 
-// Auth is the passkey store, the sessions and the login lockout.
+// Auth checks the password, signs sessions and locks out guessers.
 type Auth struct {
-	mu         sync.Mutex
-	path       string
-	state      state
-	setupCode  string               // only while no passkey exists
-	challenges map[string]time.Time // single use
-	failures   []time.Time
+	password [32]byte // hashed, so comparing takes the same time for any guess
+	set      bool
+
+	mu       sync.Mutex
+	path     string
+	state    state
+	failures []failure
 }
 
-func randomHex(n int) string {
-	b := make([]byte, n)
-	rand.Read(b)
-	return hex.EncodeToString(b)
+type failure struct {
+	at   time.Time
+	from string
 }
 
-// New loads the store from dir, or starts one with a setup code.
-func New(dir string) (*Auth, error) {
-	a := &Auth{path: filepath.Join(dir, "state.json"), challenges: map[string]time.Time{}}
+// New loads the session secret from dir, or makes one. An empty password
+// means nobody can log in.
+func New(dir, password string) (*Auth, error) {
+	a := &Auth{path: filepath.Join(dir, "state.json"), password: sha256.Sum256([]byte(password)), set: password != ""}
 	data, err := os.ReadFile(a.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		a.state.Secret = randomHex(32)
-		if err := a.save(); err != nil {
-			return nil, err
-		}
 	case err != nil:
 		return nil, err
 	default:
@@ -65,34 +61,63 @@ func New(dir string) (*Auth, error) {
 			return nil, err
 		}
 	}
-	if len(a.state.Credentials) == 0 {
-		a.setupCode = randomHex(8)
-		fmt.Println("no passkeys yet; setup code:", a.setupCode)
+	if a.state.Secret == "" {
+		b := make([]byte, 32)
+		rand.Read(b)
+		a.state.Secret = hex.EncodeToString(b)
+		if err := a.save(); err != nil {
+			return nil, err
+		}
 	}
 	return a, nil
 }
 
 // written to a temp file first so a crash never leaves half a file
 func (a *Auth) save() error {
-	return writeJSON(a.path, a.state)
-}
-
-// writes a file whole or not at all: a crash halfway leaves the old one
-func writeJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "\t")
+	data, err := json.Marshal(a.state)
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err := os.WriteFile(a.path+".tmp", data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return os.Rename(a.path+".tmp", a.path)
 }
 
-// sessions: "expiry.epoch.random.signature", signed with the secret
+// Enabled says whether a password is set.
+func (a *Auth) Enabled() bool { return a.set }
+
+// Login checks a password from an address. locked means too many wrong
+// ones came lately, and then even the right one is refused.
+func (a *Auth) Login(password, from string) (ok, locked bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	cutoff := time.Now().Add(-lockout)
+	recent, mine := a.failures[:0], 0
+	for _, f := range a.failures {
+		if f.at.After(cutoff) {
+			recent = append(recent, f)
+			if f.from == from {
+				mine++
+			}
+		}
+	}
+	a.failures = recent
+	if mine >= MaxFailures || len(recent) >= maxTotal {
+		return false, true
+	}
+	got := sha256.Sum256([]byte(password))
+	if a.set && subtle.ConstantTimeCompare(got[:], a.password[:]) == 1 {
+		return true, false
+	}
+	a.failures = append(a.failures, failure{time.Now(), from})
+	return false, false
+}
+
+// sessions: "expiry.epoch.signature", signed with the secret and the
+// password, so changing the password ends them all
 func (a *Auth) sign(payload string) string {
-	m := hmac.New(sha256.New, []byte(a.state.Secret))
+	m := hmac.New(sha256.New, append([]byte(a.state.Secret), a.password[:]...))
 	m.Write([]byte(payload))
 	return hex.EncodeToString(m.Sum(nil))
 }
@@ -101,26 +126,27 @@ func (a *Auth) sign(payload string) string {
 func (a *Auth) NewSession() (string, time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	expires := time.Now().Add(sessionLife)
-	payload := fmt.Sprintf("%d.%d.%s", expires.Unix(), a.state.Epoch, randomHex(8))
+	expires := time.Now().Add(SessionLife)
+	payload := fmt.Sprintf("%d.%d", expires.Unix(), a.state.Epoch)
 	return payload + "." + a.sign(payload), expires
 }
 
-// Valid says whether a session token is genuine and current.
-func (a *Auth) Valid(token string) bool {
+// Valid says whether a session token is genuine and current, and whether
+// it is over a day old and due for renewing.
+func (a *Auth) Valid(token string) (ok, stale bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	i := strings.LastIndexByte(token, '.')
-	if i < 0 || !hmac.Equal([]byte(token[i+1:]), []byte(a.sign(token[:i]))) {
-		return false
+	if !a.set || i < 0 || !hmac.Equal([]byte(token[i+1:]), []byte(a.sign(token[:i]))) {
+		return false, false
 	}
-	parts := strings.Split(token[:i], ".")
-	if len(parts) != 3 {
-		return false
+	at, epoch, _ := strings.Cut(token[:i], ".")
+	expires, err := strconv.ParseInt(at, 10, 64)
+	left := time.Until(time.Unix(expires, 0))
+	if err != nil || left <= 0 || epoch != strconv.Itoa(a.state.Epoch) {
+		return false, false
 	}
-	expires, err1 := strconv.ParseInt(parts[0], 10, 64)
-	epoch, err2 := strconv.Atoi(parts[1])
-	return err1 == nil && err2 == nil && time.Now().Unix() < expires && epoch == a.state.Epoch
+	return true, left < SessionLife-24*time.Hour
 }
 
 // LogoutEverywhere ends every session, on every device.
@@ -128,137 +154,5 @@ func (a *Auth) LogoutEverywhere() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.state.Epoch++
-	return a.save()
-}
-
-// challenges are random, short lived and usable once
-func (a *Auth) Challenge() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := time.Now()
-	for c, t := range a.challenges {
-		if now.After(t) {
-			delete(a.challenges, c)
-		}
-	}
-	if len(a.challenges) > 100 { // someone is farming them
-		clear(a.challenges)
-	}
-	c := b64.EncodeToString([]byte(randomHex(16)))
-	a.challenges[c] = now.Add(challengeLife)
-	return c
-}
-
-// UseChallenge spends a challenge; each works once and only briefly.
-func (a *Auth) UseChallenge(c string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	t, ok := a.challenges[c]
-	delete(a.challenges, c)
-	return ok && time.Now().Before(t)
-}
-
-// too many failed logins anywhere locks logins for a while
-func (a *Auth) LockedOut() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	cutoff := time.Now().Add(-lockout)
-	recent := a.failures[:0]
-	for _, t := range a.failures {
-		if t.After(cutoff) {
-			recent = append(recent, t)
-		}
-	}
-	a.failures = recent
-	return len(recent) >= MaxFailures
-}
-
-// Failed counts a failed login towards the lockout.
-func (a *Auth) Failed() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.failures = append(a.failures, time.Now())
-}
-
-// SetupCode is the one-time code for the first passkey, empty once one exists
-func (a *Auth) SetupCode() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.setupCode
-}
-
-// NeedsSetup says no passkey exists yet.
-func (a *Auth) NeedsSetup() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.setupCode != ""
-}
-
-// CheckSetupCode says whether code is the setup code.
-func (a *Auth) CheckSetupCode(code string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.setupCode != "" && subtle.ConstantTimeCompare([]byte(code), []byte(a.setupCode)) == 1
-}
-
-// Credentials are all the passkeys.
-func (a *Auth) Credentials() []Credential {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]Credential{}, a.state.Credentials...)
-}
-
-// Credential finds a passkey by its id.
-func (a *Auth) Credential(id string) (Credential, bool) {
-	for _, c := range a.Credentials() {
-		if c.ID == id {
-			return c, true
-		}
-	}
-	return Credential{}, false
-}
-
-// Add saves a new passkey, which closes setup.
-func (a *Auth) Add(c Credential) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, existing := range a.state.Credentials {
-		if existing.ID == c.ID {
-			return errors.New("passkey already added")
-		}
-	}
-	c.Created = time.Now().Unix()
-	a.state.Credentials = append(a.state.Credentials, c)
-	a.setupCode = "" // the first passkey closes setup for good
-	return a.save()
-}
-
-// Used records a login with a passkey and its new counter.
-func (a *Auth) Used(id string, count uint32) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i := range a.state.Credentials {
-		if a.state.Credentials[i].ID == id {
-			a.state.Credentials[i].Count = count
-			a.state.Credentials[i].Used = time.Now().Unix()
-		}
-	}
-	return a.save()
-}
-
-// the last passkey can't be removed, or nobody could log in again
-func (a *Auth) Remove(id string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.state.Credentials) <= 1 {
-		return errors.New("can't remove the last passkey")
-	}
-	kept := a.state.Credentials[:0]
-	for _, c := range a.state.Credentials {
-		if c.ID != id {
-			kept = append(kept, c)
-		}
-	}
-	a.state.Credentials = kept
 	return a.save()
 }

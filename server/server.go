@@ -25,8 +25,9 @@ import (
 // Options are dash's settings; main fills them from flags and the environment.
 type Options struct {
 	Origin        string // the address people open, like https://dash.umarbek.dev
+	Password      string // for logging in; empty means nobody can
 	Name          string // what the machine is called on the page; empty for its hostname
-	Data          string // folder for passkeys, the session secret and the timeline
+	Data          string // folder for the session secret, the timeline and auto-update marks
 	Docker        string // the docker socket
 	Usage         string // folder of usage csv files; empty for none
 	Ntfy          string // ntfy topic url for alerts; empty for none
@@ -46,11 +47,17 @@ func New(o Options) (*Server, error) {
 	if err := os.MkdirAll(o.Data, 0o700); err != nil {
 		return nil, err
 	}
-	a, err := auth.New(o.Data)
+	a, err := auth.New(o.Data, o.Password)
 	if err != nil {
 		return nil, err
 	}
+	if !a.Enabled() {
+		log.Println("no DASH_PASSWORD: dash is read only")
+	}
+	self, _ := os.Hostname() // in docker, the start of the container's id
 	return &Server{
+		self:     self,
+		auto:     newAuto(filepath.Join(o.Data, "auto.json")),
 		docker:   docker.New(o.Docker),
 		past:     &usage.Store{Dir: o.Usage},
 		auth:     a,
@@ -62,7 +69,6 @@ func New(o Options) (*Server, error) {
 		probe:    &machine.Probe{Disk: o.Data},
 		page:     o.Page,
 		origin:   o.Origin,
-		rpID:     rp.Hostname(),
 		name:     o.Name,
 		history:  machine.History{Max: 180},
 		usage:    map[string]*machine.History{},
@@ -84,7 +90,8 @@ type Server struct {
 	page     fs.FS
 
 	origin string // https://dash.umarbek.dev
-	rpID   string // dash.umarbek.dev, what passkeys are bound to
+	self   string // dash's own hostname, to know its own container
+	auto   *Auto
 	name   string // what the machine is called on the page; empty for its hostname
 
 	mu           sync.RWMutex
@@ -103,6 +110,7 @@ func (s *Server) Run() {
 	go s.watch()
 	go every(5*time.Minute, s.checkDisk)
 	go every(6*time.Hour, s.checkUpdates)
+	go every(autoEvery, s.autoUpdate)
 	for {
 		time.Sleep(5 * time.Second)
 		s.refresh()
@@ -121,6 +129,11 @@ func (s *Server) refresh() {
 	snap, err := s.docker.Snapshot()
 	if err == nil {
 		annotate(snap.Containers, s.tunnel.links(), s.updates)
+		for i := range snap.Containers {
+			c := &snap.Containers[i]
+			st, on := s.auto.get(c.Name)
+			c.Auto, c.AutoNote, c.Self = on, st.Note, s.isSelf(*c)
+		}
 	}
 	tunnel := s.tunnel.status(snap.Containers)
 
@@ -240,6 +253,10 @@ func (s *Server) machineName() string {
 
 // state is everything the page shows, in one request
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
+	admin, stale := s.session(r)
+	if stale {
+		s.startSession(w) // staying logged in as long as you keep visiting
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	reply(w, 200, map[string]any{
@@ -254,8 +271,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"events":     s.timeline.Recent(150),
 		"updated":    s.updates.lastChecked(),
 		"alerts":     s.alerts.enabled(),
-		"admin":      s.admin(r),
-		"setup":      s.auth.NeedsSetup(),
+		"admin":      admin,
+		"login":      s.auth.Enabled(),
 	})
 }
 
