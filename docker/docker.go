@@ -375,7 +375,7 @@ func (d *Client) named(id, image, imageID string) (string, bool) {
 	if err := d.call("GET", "/images/"+ci.Config.Image+"/json", &img); err != nil {
 		return ci.Config.Image, false
 	}
-	// pulled images only: a tag built here moving is not an update
+	// local builds can have digests too, so the caller also asks the registry
 	return ci.Config.Image, len(img.RepoDigests) > 0 && img.ID != imageID
 }
 
