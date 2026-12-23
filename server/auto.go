@@ -98,8 +98,8 @@ var errBusy = errors.New("busy")
 
 // updater is what a round needs from docker and git; tests stand in for it
 type updater struct {
-	source  func(docker.Container) (string, error) // the build context, "" for an image
-	head    func(string) (string, error)           // the commit a git context points at
+	source  func(docker.Container) (string, string, error) // the build context ("" for an image) and ssh key
+	head    func(source, key string) (string, error) // the commit a git context points at
 	newer   func(image string) (string, error)
 	rebuild func(docker.Container) error // returns when done
 	pull    func(docker.Container) error
@@ -108,7 +108,7 @@ type updater struct {
 // update looks at one marked container and brings it up to date
 func update(c docker.Container, st autoState, u updater, now time.Time) (next autoState, did string, err error) {
 	next = st
-	source, err := u.source(c)
+	source, key, err := u.source(c)
 	if err != nil {
 		next.Note = "can't read its compose file"
 		return next, "", err
@@ -139,7 +139,7 @@ func update(c docker.Container, st autoState, u updater, now time.Time) (next au
 		next.Note = cantGitDir
 		return next, "", nil
 	}
-	commit, err := u.head(source)
+	commit, err := u.head(source, key)
 	if err != nil {
 		next.Note = err.Error()
 		return next, "", nil // said on the page; not worth an alert

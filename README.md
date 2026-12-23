@@ -35,7 +35,7 @@ Set `DASH_PASSWORD` to a long password and press **Log in**. Without one, dash i
 
 Tick **Auto-update** on a container. Every 5 minutes dash then:
 
-- rebuilds it when the branch in its `build:` git url has a new commit (public `https` repos),
+- rebuilds it when the branch in its `build:` git url has a new commit (`https`, or `ssh` with the key named in `build.ssh`; mount that key and `known_hosts` into dash, read-only),
 - or, for a ready image, pulls it when the registry has a newer one.
 
 Ticking it rebuilds a git-built container once, to bring it up to date. Stopped containers are left alone, and dash can't update itself. A failed build keeps the old container running and waits for the next commit. Whatever is pushed to a watched branch goes live without review.

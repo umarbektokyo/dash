@@ -15,8 +15,8 @@ func TestUpdate(t *testing.T) {
 	var fails error
 	source := "https://github.com/x/y.git#main"
 	u := updater{
-		source:  func(docker.Container) (string, error) { return source, nil },
-		head:    func(string) (string, error) { return commit, nil },
+		source:  func(docker.Container) (string, string, error) { return source, "", nil },
+		head:    func(string, string) (string, error) { return commit, nil },
 		newer:   func(string) (string, error) { return image, nil },
 		rebuild: func(docker.Container) error { builds++; return fails },
 		pull:    func(docker.Container) error { pulls++; return fails },
@@ -68,7 +68,7 @@ func TestUpdate(t *testing.T) {
 func TestUpdateStale(t *testing.T) {
 	pulls := 0
 	u := updater{
-		source: func(docker.Container) (string, error) { return "", nil },
+		source: func(docker.Container) (string, string, error) { return "", "", nil },
 		newer:  func(string) (string, error) { return docker.UpToDate, nil },
 		pull:   func(docker.Container) error { pulls++; return nil },
 	}
