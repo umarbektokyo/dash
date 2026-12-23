@@ -99,7 +99,7 @@ var errBusy = errors.New("busy")
 // updater is what a round needs from docker and git; tests stand in for it
 type updater struct {
 	source  func(docker.Container) (string, string, error) // the build context ("" for an image) and ssh key
-	head    func(source, key string) (string, error) // the commit a git context points at
+	head    func(source, key string) (string, error)       // the commit a git context points at
 	newer   func(image string) (string, error)
 	rebuild func(docker.Container) error // returns when done
 	pull    func(docker.Container) error
